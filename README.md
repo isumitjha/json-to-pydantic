@@ -81,6 +81,8 @@ One response rarely shows every field. Pass several samples to build one model f
 
 `--detect-formats` types strings in ISO 8601 date or datetime format, and UUIDs, as `date`, `datetime` or `UUID`. In the example above it turns `shipped_at` into `datetime | None`.
 
+`--forbid-extra` makes every model reject keys it does not define (`extra="forbid"`), which turns the models into a strict check of the API's contract, for example in tests. `--frozen` makes instances reject attribute assignment (`frozen=True`); lists inside them can still be changed. Both go into the `model_config` of every class; a `RootModel` only gets `frozen`, because Pydantic does not allow `extra` on it.
+
 The output is deterministic and passes `ruff check`. Each field is on one line, so long ones are not wrapped; run your formatter (for example `ruff format`) over the file if you want them wrapped.
 
 | Exit code | Meaning |
@@ -121,10 +123,6 @@ uv run pytest
 ```
 
 `tests/golden/` holds sample inputs with their expected output; the tests also run the generated code against Pydantic and check it with Ruff. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
-
-## Roadmap
-
-- `--frozen` and `--forbid-extra` model options
 
 ## License
 

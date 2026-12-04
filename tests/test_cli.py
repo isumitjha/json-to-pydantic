@@ -12,7 +12,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from json_to_pydantic import cli
 from json_to_pydantic.cli import BASEMODEL_ATTRIBUTES, literal, main, singular, string_type
@@ -28,12 +28,16 @@ def generate(tmp_path, capsys, document, *args):
     return capsys.readouterr().out
 
 
-def assert_round_trip(source, document, class_name="Model"):
+def models(source):
     namespace = {}
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         exec(source, namespace)  # noqa: S102 - running the generated models is the test
-    model = namespace[class_name].model_validate_json(json.dumps(document))
+    return namespace
+
+
+def assert_round_trip(source, document, class_name="Model"):
+    model = models(source)[class_name].model_validate_json(json.dumps(document))
     assert model.model_dump(mode="json", by_alias=True, exclude_unset=True) == document
 
 
@@ -204,6 +208,29 @@ def test_formats_are_not_detected_by_default(tmp_path, capsys):
 def test_string_formats_are_ones_pydantic_accepts(text, expected):
     assert string_type(text) == expected.__name__
     assert isinstance(TypeAdapter(expected).validate_json(json.dumps(text)), expected)
+
+
+def test_frozen_and_forbid_extra_apply_to_every_model(tmp_path, capsys):
+    document = [{"id": 1, "user-name": "a", "tags": [{"k": "v"}], "meta": {}}]
+    source = generate(tmp_path, capsys, document, "--frozen", "--forbid-extra")
+    options = 'frozen=True, extra="forbid"'
+    assert (
+        f"class Tag(BaseModel):\n    model_config = ConfigDict({options})\n\n    k: str\n" in source
+    )
+    assert f"class Meta(BaseModel):\n    model_config = ConfigDict({options})\n\n\n" in source
+    assert f"    model_config = ConfigDict(populate_by_name=True, {options})\n" in source
+    assert source.endswith(
+        "class Model(RootModel):\n"
+        "    model_config = ConfigDict(frozen=True)\n\n"
+        "    root: list[ModelItem]\n"
+    )
+    assert ruff("format", "--check", source=source).returncode == 0
+    assert_round_trip(source, document)
+    model = models(source)["Model"]
+    with pytest.raises(ValidationError, match="frozen_instance"):
+        model.model_validate(document).root[0].id = 2
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        model.model_validate([{**document[0], "tags": [{"k": "v", "x": 1}]}])
 
 
 def test_class_name_names_the_root_and_its_list_items(tmp_path, capsys):
