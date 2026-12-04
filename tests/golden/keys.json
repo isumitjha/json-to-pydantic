@@ -1,0 +1,16 @@
+{
+  "user-id": 7,
+  "_id": "65f1c0",
+  "class": "premium",
+  "Content-Type": "application/json",
+  "2fa": false,
+  "@type": "Account",
+  "json": {"raw": "{}"},
+  "model_dump": "x",
+  "Owner": {"login": "sam"},
+  "str": "text",
+  "label": "plain",
+  "名前": "サム",
+  "say \"hi\"": "hello",
+  "id": 1
+}

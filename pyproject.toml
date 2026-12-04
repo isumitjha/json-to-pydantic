@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "isumitjha-json-to-pydantic"
+version = "0.1.0"
+description = "Generate Pydantic v2 models from a sample JSON document"
+readme = "README.md"
+requires-python = ">=3.13"
+license = "MIT"
+authors = [{ name = "Sumit Jha" }]
+dependencies = []
+
+[project.scripts]
+json-to-pydantic = "json_to_pydantic.cli:main"
+
+[dependency-groups]
+dev = ["pydantic>=2", "pytest>=9", "ruff>=0.17", "ty>=1"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/json_to_pydantic"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["B", "I", "SIM", "UP"]

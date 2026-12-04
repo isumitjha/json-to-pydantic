@@ -1,0 +1,28 @@
+[
+  {
+    "id": 1,
+    "title": "Hello",
+    "author": {"name": "Sam", "url": "https://example.com/sam"},
+    "comments": [
+      {"author": {"name": "Kim", "url": "https://example.com/kim"}, "body": "Nice"},
+      {"author": {"name": "Lee", "url": null}, "body": "Thanks", "edited": true}
+    ],
+    "score": 4.5,
+    "metadata": {"views": 120},
+    "attachments": [],
+    "deleted_at": null,
+    "categories": ["news", 3]
+  },
+  {
+    "id": 2,
+    "title": "Second",
+    "author": {"name": "Ada", "url": "https://example.com/ada"},
+    "comments": [],
+    "score": 5,
+    "metadata": {"views": 7, "featured": false},
+    "attachments": [],
+    "deleted_at": null,
+    "categories": [],
+    "pinned": true
+  }
+]

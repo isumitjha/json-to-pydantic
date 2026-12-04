@@ -1,0 +1,23 @@
+{
+  "id": 1024,
+  "name": "Jane Doe",
+  "email": "jane@example.com",
+  "is-active": true,
+  "address": {"street": "1 Main St", "city": "Springfield", "zip": "12345"},
+  "orders": [
+    {
+      "id": "A-1001",
+      "total": 25,
+      "shipped_at": "2025-03-01T10:00:00Z",
+      "items": [{"sku": "NB-01", "quantity": 2}]
+    },
+    {
+      "id": "A-1002",
+      "total": 12.5,
+      "shipped_at": null,
+      "items": [],
+      "coupon": "WELCOME10"
+    }
+  ],
+  "tags": ["beta", "newsletter"]
+}
