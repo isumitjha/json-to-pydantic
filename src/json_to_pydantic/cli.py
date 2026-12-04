@@ -161,6 +161,8 @@ class Writer:
 
     class_names: set[str]
     formats: bool = False
+    frozen: bool = False
+    forbid_extra: bool = False
     classes: list[str] = field(default_factory=list)
     defined: dict[tuple[str, str], str] = field(default_factory=dict)
     numbers: dict[str, int] = field(default_factory=dict)  # the last number given to each name
@@ -229,9 +231,19 @@ class Writer:
             declaration(name, annotations[key], optional[key], None if key == name else key)
             for key, name in names.items()
         ]
-        if any(key != name for key, name in names.items()):
-            self.pydantic |= {"ConfigDict", "Field"}
-            lines[:0] = ["    model_config = ConfigDict(populate_by_name=True)", ""]
+        aliased = any(key != name for key, name in names.items())
+        if aliased:
+            self.pydantic.add("Field")
+        options = ["populate_by_name=True"] * aliased + ["frozen=True"] * self.frozen
+        options += ['extra="forbid"'] * self.forbid_extra
+        return self.block(lines, options)
+
+    def block(self, lines: list[str], options: list[str]) -> str:
+        """A class body: model_config first, when there are options, then the fields."""
+        if options:
+            self.pydantic.add("ConfigDict")
+            config = f"    model_config = ConfigDict({', '.join(options)})"
+            lines = [config, "", *lines] if lines else [config]
         return "\n".join(lines) or "    pass"
 
     def define(self, name: str, base: str, body: str) -> None:
@@ -239,14 +251,24 @@ class Writer:
         self.classes.append(f"class {name}({base}):\n{body}")
 
 
-def render(root: Shape, class_name: str, formats: bool = False) -> str:
+def render(
+    root: Shape,
+    class_name: str,
+    formats: bool = False,
+    frozen: bool = False,
+    forbid_extra: bool = False,
+) -> str:
     """Python source with models for every value merged into `root`."""
-    writer = Writer(class_names={*MODULE_NAMES, class_name}, formats=formats)
+    writer = Writer({*MODULE_NAMES, class_name}, formats, frozen, forbid_extra)
     if root.objects == root.count:
         writer.define(class_name, "BaseModel", writer.body(root))
     else:
         annotation = writer.annotation(root, class_name)
-        writer.define(class_name, "RootModel", declaration("root", annotation, False, None))
+        # Pydantic does not allow `extra` on a RootModel.
+        body = writer.block(
+            [declaration("root", annotation, False, None)], ["frozen=True"] * frozen
+        )
+        writer.define(class_name, "RootModel", body)
     stdlib = [
         f"from {module} import {', '.join(sorted(names & writer.stdlib))}"
         for module, names in (
@@ -318,6 +340,12 @@ def main(argv: list[str] | None = None) -> int:
         help="type ISO 8601 dates and datetimes and UUID strings as date, datetime and UUID",
     )
     parser.add_argument(
+        "--frozen", action="store_true", help="make models reject attribute assignment"
+    )
+    parser.add_argument(
+        "--forbid-extra", action="store_true", help="make models reject keys they do not define"
+    )
+    parser.add_argument(
         "--version", action="version", version=version("isumitjha-json-to-pydantic")
     )
     args = parser.parse_args(argv)
@@ -333,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
     for file in args.files:
         load(parser, file, root)
     try:
-        sys.stdout.write(render(root, name, args.detect_formats))
+        sys.stdout.write(render(root, name, args.detect_formats, args.frozen, args.forbid_extra))
         sys.stdout.flush()
     except BrokenPipeError:  # the reader, such as `head`, stopped early
         # Python flushes standard output again at exit, which would fail the same way.

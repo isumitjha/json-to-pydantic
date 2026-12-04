@@ -8,6 +8,7 @@ Notable changes to this project. The format follows [Keep a Changelog](https://k
 
 - Accept several sample files and merge them into one model; keys missing from some samples become optional.
 - `--detect-formats` types ISO 8601 dates and datetimes and UUID strings as `date`, `datetime` and `UUID`.
+- `--frozen` and `--forbid-extra` add `frozen=True` and `extra="forbid"` to the `model_config` of every generated model.
 
 ## [0.1.0]
 
