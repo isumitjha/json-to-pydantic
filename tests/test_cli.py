@@ -7,13 +7,15 @@ import re
 import subprocess
 import sys
 import warnings
+from datetime import date, datetime
 from pathlib import Path
+from uuid import UUID
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 
 from json_to_pydantic import cli
-from json_to_pydantic.cli import BASEMODEL_ATTRIBUTES, literal, main, singular
+from json_to_pydantic.cli import BASEMODEL_ATTRIBUTES, literal, main, singular, string_type
 
 GOLDEN = Path(__file__).parent / "golden"
 CASES = {"user": "User", "posts": "Model", "keys": "Model"}
@@ -148,6 +150,60 @@ def test_several_samples_merge_into_one_model(tmp_path, capsys):
     )
     for path in (first, second):
         assert_round_trip(source, json.loads(path.read_text()))
+
+
+FORMATTED = {
+    "id": "123e4567-e89b-12d3-a456-426614174000",
+    "created_at": "2025-03-01T10:00:00Z",
+    "date": "2025-03-01",
+    "shipped": [None, "2025-03-02T08:30:00+05:30"],
+    "mixed": ["2025-03-01", "2025-03-01T10:00:00Z"],
+    "text": ["2025-03-01", "hello"],
+    "not_a_date": "2025-02-30",
+}
+
+
+def test_detect_formats_types_dates_datetimes_and_uuids(tmp_path, capsys):
+    source = generate(tmp_path, capsys, FORMATTED, "--detect-formats")
+    assert source.startswith(
+        "from datetime import date, datetime\nfrom uuid import UUID\n\nfrom pydantic import "
+    )
+    assert (
+        "    id: UUID\n"
+        "    created_at: datetime\n"
+        '    date_: date = Field(alias="date")\n'
+        "    shipped: list[datetime | None]\n"
+        "    mixed: list[str]\n"
+        "    text: list[str]\n"
+        "    not_a_date: str\n"
+    ) in source
+    assert_round_trip(source, FORMATTED)
+
+
+def test_formats_are_not_detected_by_default(tmp_path, capsys):
+    source = generate(tmp_path, capsys, FORMATTED)
+    assert source.startswith("from pydantic import BaseModel\n")
+    assert "    id: str\n    created_at: str\n    date: str\n" in source
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("2025-03-01", date),
+        ("2025-03-01T10:00:00Z", datetime),
+        ("2025-03-01 10:00", datetime),
+        ("2025-03-01T10:00:00.123456789+05:30", datetime),
+        ("123E4567-E89B-12D3-A456-426614174000", UUID),
+        ("2025-02-30", str),
+        ("2025-03-01T24:00:00", str),
+        ("20250301", str),
+        ("123e4567e89b12d3a456426614174000", str),
+        ("2025-03-01 is a Saturday", str),
+    ],
+)
+def test_string_formats_are_ones_pydantic_accepts(text, expected):
+    assert string_type(text) == expected.__name__
+    assert isinstance(TypeAdapter(expected).validate_json(json.dumps(text)), expected)
 
 
 def test_class_name_names_the_root_and_its_list_items(tmp_path, capsys):
