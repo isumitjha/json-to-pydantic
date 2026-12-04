@@ -8,13 +8,21 @@ import re
 import sys
 import unicodedata
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from importlib.metadata import version
 
 MAX_BYTES = 8 * 1024 * 1024  # a parsed document takes many times its size in memory
 MAX_DEPTH = 100
-SCALARS = ("bool", "int", "float", "str")
+FORMATS = ("date", "datetime", "UUID")
+SCALARS = ("bool", "int", "float", "str", *FORMATS)
 # Names the generated module uses at the top level; no class may take one.
 MODULE_NAMES = frozenset({"Any", "BaseModel", "ConfigDict", "Field", "RootModel", "list", *SCALARS})
+DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# Python 3.14 reads hour 24 as midnight, which Pydantic rejects.
+DATETIME = re.compile(
+    r"\d{4}-\d{2}-\d{2}[T ]([01]\d|2[0-3]):\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?"
+)
+UUID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 PROTECTED = ("model_dump", "model_validate")  # Pydantic warns about fields with these prefixes
 # Public attributes of pydantic.BaseModel: a field with one of these names warns or fails.
 BASEMODEL_ATTRIBUTES = frozenset(
@@ -73,8 +81,24 @@ class Shape:
             items = self.items = self.items or Shape()
             for item in value:
                 items.add(item, depth + 1)
+        elif isinstance(value, str):
+            self.types.add(string_type(value))
         else:
-            self.types.add(type(value).__name__)  # bool, int, float, str or NoneType
+            self.types.add(type(value).__name__)  # bool, int, float or NoneType
+
+
+def string_type(text: str) -> str:
+    """date, datetime or UUID for a string in that format, otherwise str."""
+    try:
+        if DATE.fullmatch(text):
+            date.fromisoformat(text)
+            return "date"
+        if DATETIME.fullmatch(text):
+            datetime.fromisoformat(text)
+            return "datetime"
+    except ValueError:  # out of range, such as February 30
+        return "str"
+    return "UUID" if UUID.fullmatch(text) else "str"
 
 
 def literal(text: str) -> str:
@@ -136,11 +160,12 @@ class Writer:
     """The classes and imports of the generated module."""
 
     class_names: set[str]
+    formats: bool = False
     classes: list[str] = field(default_factory=list)
     defined: dict[tuple[str, str], str] = field(default_factory=dict)
     numbers: dict[str, int] = field(default_factory=dict)  # the last number given to each name
     pydantic: set[str] = field(default_factory=set)
-    uses_any: bool = False
+    stdlib: set[str] = field(default_factory=set)
 
     def annotation(self, shape: Shape, name: str, optional: bool = False) -> str:
         """The type of the values in `shape`; an object among them becomes class `name`."""
@@ -148,9 +173,14 @@ class Writer:
         if shape.items is not None:
             types.append(f"list[{self.annotation(shape.items, singular(name))}]")
         scalars = shape.types - {"int"} if "float" in shape.types else shape.types
+        # A format is only kept when every string seen here has it.
+        found = scalars & set(FORMATS)
+        if found and (not self.formats or len(found) > 1 or "str" in scalars):
+            scalars = scalars - found | {"str"}
+        self.stdlib |= scalars & set(FORMATS)
         types += [scalar for scalar in SCALARS if scalar in scalars]
         if not types:  # only nulls, or the items of empty lists
-            self.uses_any = True
+            self.stdlib.add("Any")
             return "Any"
         if optional or "NoneType" in shape.types:
             types.append("None")
@@ -209,16 +239,26 @@ class Writer:
         self.classes.append(f"class {name}({base}):\n{body}")
 
 
-def render(root: Shape, class_name: str) -> str:
+def render(root: Shape, class_name: str, formats: bool = False) -> str:
     """Python source with models for every value merged into `root`."""
-    writer = Writer(class_names={*MODULE_NAMES, class_name})
+    writer = Writer(class_names={*MODULE_NAMES, class_name}, formats=formats)
     if root.objects == root.count:
         writer.define(class_name, "BaseModel", writer.body(root))
     else:
         annotation = writer.annotation(root, class_name)
         writer.define(class_name, "RootModel", declaration("root", annotation, False, None))
-    imports = ["from typing import Any"] * writer.uses_any
-    imports.append(f"from pydantic import {', '.join(sorted(writer.pydantic))}")
+    stdlib = [
+        f"from {module} import {', '.join(sorted(names & writer.stdlib))}"
+        for module, names in (
+            ("datetime", {"date", "datetime"}),
+            ("typing", {"Any"}),
+            ("uuid", {"UUID"}),
+        )
+        if names & writer.stdlib
+    ]
+    imports = [f"from pydantic import {', '.join(sorted(writer.pydantic))}"]
+    if stdlib:
+        imports.insert(0, "\n".join(stdlib))
     return "\n\n".join(imports) + "\n\n\n" + "\n\n\n".join(writer.classes) + "\n"
 
 
@@ -273,6 +313,11 @@ def main(argv: list[str] | None = None) -> int:
         help="name of the root model (default: %(default)s)",
     )
     parser.add_argument(
+        "--detect-formats",
+        action="store_true",
+        help="type ISO 8601 dates and datetimes and UUID strings as date, datetime and UUID",
+    )
+    parser.add_argument(
         "--version", action="version", version=version("isumitjha-json-to-pydantic")
     )
     args = parser.parse_args(argv)
@@ -288,7 +333,7 @@ def main(argv: list[str] | None = None) -> int:
     for file in args.files:
         load(parser, file, root)
     try:
-        sys.stdout.write(render(root, name))
+        sys.stdout.write(render(root, name, args.detect_formats))
         sys.stdout.flush()
     except BrokenPipeError:  # the reader, such as `head`, stopped early
         # Python flushes standard output again at exit, which would fail the same way.
