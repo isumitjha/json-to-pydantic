@@ -133,6 +133,23 @@ def test_many_keys_that_give_the_same_name(tmp_path, capsys):
     assert names == ["field", *(f"field_{number}" for number in range(2, 4097))]
 
 
+def test_several_samples_merge_into_one_model(tmp_path, capsys):
+    first, second = tmp_path / "first.json", tmp_path / "second.json"
+    first.write_text('{"id": 1, "phone": "555-0100", "tags": []}')
+    second.write_text('{"id": 2, "email": null, "tags": ["new"]}')
+    assert main([str(first), str(second)]) == 0
+    source = capsys.readouterr().out
+    assert source.endswith(
+        "class Model(BaseModel):\n"
+        "    id: int\n"
+        "    phone: str | None = None\n"
+        "    tags: list[str]\n"
+        "    email: Any = None\n"
+    )
+    for path in (first, second):
+        assert_round_trip(source, json.loads(path.read_text()))
+
+
 def test_class_name_names_the_root_and_its_list_items(tmp_path, capsys):
     source = generate(tmp_path, capsys, [{"id": 1}], "--class-name", "Users")
     assert "class User(BaseModel):\n    id: int\n" in source
@@ -202,7 +219,7 @@ def test_integers_of_any_length_are_typed(tmp_path, monkeypatch, capsys):
     assert main([str(path)]) == 0
     assert capsys.readouterr().out.endswith("    big: int\n    small: float\n")
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
-    assert main(["-"]) == 0
+    assert main([str(path), "-"]) == 0
     assert capsys.readouterr().out.endswith("    big: int\n    small: float\n")
 
 
@@ -255,6 +272,13 @@ def test_unusable_input_exits_two(tmp_path, monkeypatch, capsys, data, problem):
     assert fail(capsys, str(path)) == f"json-to-pydantic: {path} {problem}\n"
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
     assert fail(capsys, "-") == f"json-to-pydantic: <stdin> {problem}\n"
+
+
+def test_errors_name_the_sample_they_come_from(tmp_path, capsys):
+    good, bad = tmp_path / "good.json", tmp_path / "bad.json"
+    good.write_text("{}")
+    bad.write_text("{")
+    assert fail(capsys, str(good), str(bad)).startswith(f"json-to-pydantic: {bad}: invalid JSON")
 
 
 def test_input_over_the_size_limit_exits_two(tmp_path, monkeypatch, capsys):

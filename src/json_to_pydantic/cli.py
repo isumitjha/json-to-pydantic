@@ -1,4 +1,4 @@
-"""Generate Pydantic v2 models from a sample JSON document."""
+"""Generate Pydantic v2 models from sample JSON documents."""
 
 import argparse
 import json
@@ -257,10 +257,15 @@ def load(parser: argparse.ArgumentParser, name: str, root: Shape) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="json-to-pydantic",
-        description="Print Pydantic v2 models that validate a sample JSON document.",
+        description="Print Pydantic v2 models that validate sample JSON documents.",
         epilog="Exit status: 0 on success, 2 if the input cannot be read or is not JSON.",
     )
-    parser.add_argument("file", metavar="FILE", help="a JSON file, or - for standard input")
+    parser.add_argument(
+        "files",
+        nargs="+",
+        metavar="FILE",
+        help="a JSON file, or - for standard input; several samples are merged into one model",
+    )
     parser.add_argument(
         "--class-name",
         default="Model",
@@ -280,7 +285,8 @@ def main(argv: list[str] | None = None) -> int:
     ):
         parser.error(f"--class-name {name!r} cannot be used as a class name")
     root = Shape()
-    load(parser, args.file, root)
+    for file in args.files:
+        load(parser, file, root)
     try:
         sys.stdout.write(render(root, name))
         sys.stdout.flush()

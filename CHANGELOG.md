@@ -4,6 +4,10 @@ Notable changes to this project. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- Accept several sample files and merge them into one model; keys missing from some samples become optional.
+
 ## [0.1.0]
 
 ### Added

@@ -3,7 +3,7 @@
 [![CI](https://github.com/isumitjha/json-to-pydantic/actions/workflows/ci.yml/badge.svg)](https://github.com/isumitjha/json-to-pydantic/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-You have a JSON response or a test fixture and want typed Pydantic v2 models for it. Writing nested models by hand is slow, and it is easy to miss a key that only some list items have, or a value that is sometimes `null`. `json-to-pydantic` reads one sample document and prints a model for every object in it, ready to save as a module. It only parses the input and prints source code: nothing from the input is imported or executed, and keys are always escaped before they appear in the output.
+You have a JSON response or a test fixture and want typed Pydantic v2 models for it. Writing nested models by hand is slow, and it is easy to miss a key that only some list items have, or a value that is sometimes `null`. `json-to-pydantic` reads one or more sample documents and prints a model for every object in them, ready to save as a module. It only parses the input and prints source code: nothing from the input is imported or executed, and keys are always escaped before they appear in the output.
 
 ## Install
 
@@ -75,7 +75,9 @@ class User(BaseModel):
     tags: list[str]
 ```
 
-Pass `-` to read standard input, for example `curl -s https://api.example.com/users/1 | json-to-pydantic - > models.py`. `--class-name` names the root model (default `Model`). The models validate the sample they came from, and `model_dump(by_alias=True)` gives back the original keys.
+Pass `-` to read standard input, for example `curl -s https://api.example.com/users/1 | json-to-pydantic - > models.py`. `--class-name` names the root model (default `Model`). The models validate the samples they came from, and `model_dump(by_alias=True)` gives back the original keys.
+
+One response rarely shows every field. Pass several samples to build one model from all of them, for example `json-to-pydantic user-*.json`. They are merged the same way as the items of a list: a key that some samples lack becomes optional, and a value that is `null` in one sample and a string in another becomes `str | None`.
 
 The output is deterministic and passes `ruff check`. Each field is on one line, so long ones are not wrapped; run your formatter (for example `ruff format`) over the file if you want them wrapped.
 
@@ -97,11 +99,11 @@ The output is deterministic and passes `ruff check`. Each field is on one line, 
 
 ## Limitations
 
-- A model is only as complete as its sample. A key present in every object of the sample is required, and a value that happens to be `null` everywhere is typed `Any`.
+- A model is only as complete as its samples. A key present in every sample is required, and a value that happens to be `null` everywhere is typed `Any`. Pass more samples to cover more cases.
 - Strings stay `str`: dates, UUIDs and enums are not detected.
 - Differently shaped objects under the same key are not merged across the document; they get separate, numbered classes.
 - The singular is a simple suffix rule, so a key like `series` gives `Sery`. Rename classes as you like after generating.
-- Input larger than 8 MiB or nested more than 100 levels deep is rejected. Parsed JSON takes many times its size in memory: up to about 700 MB for 8 MiB of input.
+- A sample larger than 8 MiB or nested more than 100 levels deep is rejected. Parsed JSON takes many times its size in memory: up to about 700 MB for 8 MiB of input.
 
 ## Alternatives
 
@@ -119,7 +121,6 @@ uv run pytest
 
 ## Roadmap
 
-- Merge several sample files into one model
 - Detect dates, datetimes and UUIDs in strings
 - `--frozen` and `--forbid-extra` model options
 
